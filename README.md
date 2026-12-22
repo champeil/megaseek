@@ -18,9 +18,13 @@ Modelled on the [100milionseek plugin](https://github.com/zZ783/100milionseek)
   request's own `usage.total_tokens`, or a plain local accumulation when
   a response carries no headers (streams report usage in a final chunk).
   `usage` reads only that file — the web page, the CLI and a restart all
-  show the same figures, with no remote read to time out. Before an
-  account's first request through magpie the window shows no percentage
-  instead of a made-up 0%.
+  show the same figures, with no remote read to time out. A freshly added
+  key has no ledger entry yet, so at sign-in (and when the window is
+  first opened on a new day) the plugin seeds it with one minimal chat
+  (`max_tokens: 1`, a few hundred tokens with MegaSeek's prompt overhead)
+  whose response headers carry the official snapshot; the real figures
+  show immediately instead of a made-up 0%. Set the plugin option
+  `seedUsage: false` to turn that probe off.
 - **A working reset time.** When the day is spent, MegaSeek answers 429
   `insufficient_quota` with no `Retry-After`; the plugin writes one from
   `x-quota-reset` (Unix seconds) so the account sits out until 00:00 UTC
