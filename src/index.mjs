@@ -68,6 +68,43 @@ export async function MegaSeekPlugin(input, options = {}) {
     recordResponse(stateFile, key, headers, totalTokens, now);
   };
 
+  // A brand-new key has no ledger entry, and /v1/models carries no quota
+  // headers to seed one from — so without a first chat the usage window
+  // can only say "appears after the first request". Seed it with one
+  // minimal chat (max_tokens 1; MegaSeek's own prompt overhead makes it
+  // a few hundred tokens of the 100M) whose response headers carry the
+  // official snapshot. Runs at sign-in, and from usage() when an account
+  // still has nothing counted today (a key added before this existed, or
+  // a new UTC day). One attempt per account per minute at most; a
+  // failure just leaves the placeholder text.
+  const seeding = new Map();
+  const seedUsage = (key) => {
+    if (!key || options.seedUsage === false) return Promise.resolve();
+    const last = seeding.get(key);
+    if (last && Date.now() - last.at < 60_000) return last.promise;
+    const promise = (async () => {
+      try {
+        const res = await fetchImpl(`${baseURL}/chat/completions`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            model: CHAT_MODEL,
+            messages: [{ role: "user", content: "hi" }],
+            max_tokens: 1,
+          }),
+          redirect: "error",
+          signal: AbortSignal.timeout(timeout),
+        });
+        const total = await usageOfResponse(res).catch(() => null);
+        remember(key, res.headers, Date.now(), total);
+      } catch {
+        /* unreachable: the placeholder stays, requests will say so */
+      }
+    })();
+    seeding.set(key, { at: Date.now(), promise });
+    return promise;
+  };
+
   // The daily allowance is a hard stop until 00:00 UTC, and MegaSeek's
   // insufficient_quota 429 carries no Retry-After (the docs say so; the
   // reset rides in x-quota-reset as Unix seconds). Write one, so magpie
@@ -158,6 +195,10 @@ export async function MegaSeekPlugin(input, options = {}) {
               } catch {
                 /* already gone */
               }
+              // Seed the usage window now, so the account shows real
+              // figures as soon as it is saved instead of waiting for
+              // its first routed request.
+              await seedUsage(key);
             } catch {
               // Unreachable right now: keep the key, let requests say so.
             }
@@ -257,6 +298,16 @@ export async function MegaSeekPlugin(input, options = {}) {
           const cached = seen.get(apiKey)?.window ?? null;
           if (cached && Date.parse(cached.resetsAt) > Date.now()) window = cached;
         }
+        if (!window) {
+          // Nothing counted today yet: seed from one minimal chat so a
+          // freshly added key shows its real figures right away.
+          await seedUsage(apiKey);
+          window = windowFromEntry(readEntry(stateFile, apiKey));
+          if (!window) {
+            const cached = seen.get(apiKey)?.window ?? null;
+            if (cached && Date.parse(cached.resetsAt) > Date.now()) window = cached;
+          }
+        }
 
         const windows = [];
         if (window) {
@@ -271,7 +322,7 @@ export async function MegaSeekPlugin(input, options = {}) {
             resetsAt: nextUtcMidnight().toISOString(),
             unit: "tokens",
             display:
-              "100M tokens a day, resetting 00:00 UTC. Spend is counted locally and appears after this account's first request through magpie.",
+              "100M tokens a day, resetting 00:00 UTC. Spend is counted locally; figures appear once MegaSeek answers a first request for this account.",
           });
         }
         return { plan: window ? planOf(window) : "Free", windows };
