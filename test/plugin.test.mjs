@@ -154,7 +154,7 @@ test("a spent day gets a Retry-After to the reset; a rate limit keeps its own", 
   assert.equal(resLimited.headers.get("retry-after"), "12");
 });
 
-test("usage is counted locally from chat responses, never fetched", async () => {
+test("usage is counted locally; a fresh account seeds from one minimal chat", async () => {
   const file = stateFile();
   let calls = 0;
   const plugin = await MegaSeekPlugin(
@@ -171,11 +171,12 @@ test("usage is counted locally from chat responses, never fetched", async () => 
       },
     },
   );
-  // Before any request: unknown, not a made-up 0%.
+  // Before any routed request, usage() seeds the ledger with one
+  // minimal chat so a freshly added key shows real figures at once:
+  // header snapshot (2,500,000) plus the probe's own usage (534).
   const before = await plugin.auth.usage(async () => account);
-  assert.equal(before.windows[0].used, undefined);
-  assert.match(before.windows[0].display, /counted locally/);
-  assert.equal(calls, 0);
+  assert.equal(before.windows[0].amount, 2_500_534);
+  assert.equal(calls, 1);
 
   const loaded = await plugin.auth.loader(async () => account);
   await loaded.fetch(`${BASE}/chat/completions`, { method: "POST", body: "{}" });
@@ -185,7 +186,7 @@ test("usage is counted locally from chat responses, never fetched", async () => 
   assert.equal(usage.plan, "Free");
   assert.equal(usage.windows[0].limit, 100_000_000);
   assert.equal(usage.windows[0].amount, 2_500_534);
-  assert.equal(calls, 1, "usage() itself made no request");
+  assert.equal(calls, 2, "the second usage() read the ledger, no new probe");
 
   // A fresh plugin instance — the CLI, a restart — reads the same file.
   const again = await MegaSeekPlugin(
@@ -199,9 +200,11 @@ test("usage is counted locally from chat responses, never fetched", async () => 
   );
   const reread = await again.auth.usage(async () => account);
   assert.equal(reread.windows[0].amount, 2_500_534);
-  // Another account does not see this one's spend.
+  // Another account does not see this one's spend; its seed probe
+  // fails here (fetch throws), so it shows the placeholder, not 0%.
   const other = await again.auth.usage(async () => ({ type: "api", key: "msk-other" }));
   assert.equal(other.windows[0].used, undefined);
+  assert.match(other.windows[0].display, /counted locally/);
 });
 
 test("usage accumulates locally when a response carries no quota headers, streams included", async () => {
