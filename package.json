@@ -1,0 +1,57 @@
+{
+  "author": "champeil",
+  "bugs": {
+    "url": "https://github.com/champeil/megaseek/issues"
+  },
+  "description": "MegaSeek provider plugin for Magpie: free daily-token deepseek V4.1 Flash, quota from the x-quota headers, per-account concurrency and reset-aware rotation",
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": "./opencode2.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "opencode.mjs",
+    "opencode2.mjs",
+    "src/",
+    "test/",
+    "README.md",
+    "LICENSE"
+  ],
+  "homepage": "https://github.com/champeil/megaseek#readme",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "magpie",
+    "magpie-plugin",
+    "megaseek",
+    "deepseek",
+    "provider",
+    "auth",
+    "free"
+  ],
+  "license": "MIT",
+  "magpie": {
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMCAyMCI+PHBhdGggZmlsbD0iI2ZmZDYwYSIgZD0iTTAgMGgyMHYyMEgweiIvPjxwYXRoIGZpbGw9IiMwYTBjMGIiIGQ9Ik0xMiAxMmg4djhoLTh6Ii8+PC9zdmc+",
+    "maxConcurrency": 3,
+    "name": "MegaSeek",
+    "summary": {
+      "en": "Free deepseek V4.1 Flash on MegaSeek, with the daily token allowance read from the API's own quota headers",
+      "zh": "MegaSeek 上免费的 deepseek V4.1 Flash，每日额度直接读 API 的配额响应头"
+    }
+  },
+  "main": "./opencode.mjs",
+  "name": "megaseek",
+  "private": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/champeil/megaseek.git"
+  },
+  "scripts": {
+    "check": "node --check index.mjs && node --check src/index.mjs && node test/all.mjs",
+    "test": "node test/all.mjs"
+  },
+  "type": "module",
+  "version": "0.1.1"
+}
