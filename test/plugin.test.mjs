@@ -268,3 +268,25 @@ test("the models hook offers the account's list, borrowing the chat shape for ne
   assert.equal(await down.provider.models(kept, { auth: account }), kept.models);
   assert.equal(await down.provider.models(kept, {}), kept.models);
 });
+
+test("seeding is skipped once today is already counted", async () => {
+  const file = stateFile();
+  let calls = 0;
+  const plugin = await MegaSeekPlugin(
+    {},
+    {
+      stateFile: file,
+      fetchImpl: async () => {
+        calls += 1;
+        return json({ usage: { total_tokens: 10 } }, 200, QUOTA);
+      },
+    },
+  );
+  const first = await plugin.auth.usage(async () => account);
+  assert.equal(first.windows[0].amount, 2_500_010);
+  assert.equal(calls, 1);
+  // Re-signing in with the same key must not spend another probe.
+  const again = await plugin.auth.methods[0].authorize({ key: account.key });
+  assert.equal(again.type, "success");
+  assert.equal(calls, 2, "only the /v1/models check, no second seed chat");
+});
