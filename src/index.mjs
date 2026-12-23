@@ -80,6 +80,9 @@ export async function MegaSeekPlugin(input, options = {}) {
   const seeding = new Map();
   const seedUsage = (key) => {
     if (!key || options.seedUsage === false) return Promise.resolve();
+    // Already counted today (a re-sign-in with the same key, or another
+    // process seeded first): no probe, no tokens spent.
+    if (readEntry(stateFile, key)) return Promise.resolve();
     const last = seeding.get(key);
     if (last && Date.now() - last.at < 60_000) return last.promise;
     const promise = (async () => {
@@ -91,6 +94,7 @@ export async function MegaSeekPlugin(input, options = {}) {
             model: CHAT_MODEL,
             messages: [{ role: "user", content: "hi" }],
             max_tokens: 1,
+            stream: false,
           }),
           redirect: "error",
           signal: AbortSignal.timeout(timeout),
@@ -256,7 +260,7 @@ export async function MegaSeekPlugin(input, options = {}) {
             // (which lags it) and is the whole count when a response
             // carries no quota headers. Read from a clone in the
             // background so the reply itself is never held up.
-            usageOfResponse(res)
+            if (res.ok) usageOfResponse(res)
               .then((total) => {
                 if (total !== null) remember(apiKey, res.headers, Date.now(), total);
               })

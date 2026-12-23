@@ -18,7 +18,7 @@
 // is never written here), rolled over by UTC day.
 
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -57,6 +57,37 @@ function writeAll(path, data) {
   }
 }
 
+// Several magpie processes (web service, CLI) share this file, and each
+// record is a read-modify-write: without a lock, two accounts recording
+// at once can drop each other's entry. A mkdir lock is atomic on every
+// filesystem we run on; a holder that died leaves it stale after 5s.
+function withLock(path, fn) {
+  const lock = `${path}.lock`;
+  const deadline = Date.now() + 500;
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch {
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 5_000) {
+          rmSync(lock, { recursive: true, force: true });
+          continue;
+        }
+      } catch {
+        continue; // released between the two calls; retry at once
+      }
+      if (Date.now() > deadline) return fn(); // never block a chat on bookkeeping
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+
 const num = (value) => {
   if (value === null || value === undefined || value === "") return null;
   const n = Number(value);
@@ -73,6 +104,10 @@ export function recordResponse(path, key, headers, totalTokens, now = Date.now()
   const total = num(totalTokens);
   if (usedBefore === null && total === null) return null;
 
+  return withLock(path, () => recordLocked(path, key, usedBefore, limit, total, headers, now));
+}
+
+function recordLocked(path, key, usedBefore, limit, total, headers, now) {
   const all = readAll(path);
   const id = accountId(key);
   const day = utcDay(now);
@@ -141,19 +176,31 @@ export async function usageOfResponse(res) {
       return num(body?.usage?.total_tokens);
     }
     if (type.includes("text/event-stream")) {
-      const text = await res.clone().text();
+      // Parse line by line as the clone streams in, so a long reply is
+      // never held whole in memory just to find its final usage chunk.
       let total = null;
-      for (const line of text.split("\n")) {
-        if (!line.startsWith("data:")) continue;
+      let buffer = "";
+      const decoder = new TextDecoder();
+      const scan = (line) => {
+        if (!line.startsWith("data:")) return;
         const payload = line.slice(5).trim();
-        if (!payload || payload === "[DONE]") continue;
+        if (!payload || payload === "[DONE]") return;
         try {
           const found = num(JSON.parse(payload)?.usage?.total_tokens);
           if (found !== null) total = found;
         } catch {
           /* a partial or non-JSON chunk */
         }
+      };
+      for await (const chunk of res.clone().body) {
+        buffer += decoder.decode(chunk, { stream: true });
+        let at;
+        while ((at = buffer.indexOf("\n")) >= 0) {
+          scan(buffer.slice(0, at));
+          buffer = buffer.slice(at + 1);
+        }
       }
+      scan(buffer);
       return total;
     }
   } catch {
