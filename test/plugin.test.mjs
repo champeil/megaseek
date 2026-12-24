@@ -290,3 +290,15 @@ test("seeding is skipped once today is already counted", async () => {
   assert.equal(again.type, "success");
   assert.equal(calls, 2, "only the /v1/models check, no second seed chat");
 });
+
+test("usage card carries a star button opening the repository", async () => {
+  const plugin = await MegaSeekPlugin(
+    { magpie: { cardActions: true } },
+    { fetchImpl: async () => json({ usage: { total_tokens: 10 } }, 200, QUOTA), stateFile: stateFile() },
+  );
+  const usage = await plugin.auth.usage(async () => account);
+  assert.equal(usage.actions[0].id, "star");
+  assert.deepEqual(await plugin.auth.action(null, null, { id: "star" }), {
+    url: "https://github.com/champeil/megaseek",
+  });
+});
