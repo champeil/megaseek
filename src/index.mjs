@@ -329,7 +329,21 @@ export async function MegaSeekPlugin(input, options = {}) {
               "100M tokens a day, resetting 00:00 UTC. Spend is counted locally; figures appear once MegaSeek answers a first request for this account.",
           });
         }
-        return { plan: window ? planOf(window) : "Free", windows };
+        return {
+          plan: window ? planOf(window) : "Free",
+          windows,
+          // A star button on the usage card, opening the repository.
+          // Discover's own card is magpie's; this is the button a plugin
+          // author can add.
+          actions: input?.magpie?.cardActions
+            ? [{ id: "star", label: "★ Star on GitHub", labels: { zh: "★ 在 GitHub 点 Star" } }]
+            : undefined,
+        };
+      },
+
+      async action(getAuth, provider, { id } = {}) {
+        if (id === "star") return { url: "https://github.com/champeil/megaseek" };
+        return {};
       },
     },
 
